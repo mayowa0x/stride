@@ -20,6 +20,7 @@ import 'screens/insights_screen.dart';
 import 'screens/routes_screen.dart';
 import 'screens/health_screen.dart';
 import 'screens/settings_screen.dart';
+import 'services/reminder_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,6 +28,8 @@ void main() async {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
+    await ReminderService.initialize();
+    await ReminderService.syncPushToken();
   } catch (_) {
     // The app remains usable until Firebase platform configuration is added.
   }

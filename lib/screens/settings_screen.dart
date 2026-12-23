@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'auth_screen.dart';
 import 'social_screen.dart';
+import '../services/reminder_service.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -21,6 +22,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _privateProfile = false;
   bool _challengeInvites = true;
   bool _goalNotifications = true;
+  bool _streakNotifications = true;
   bool _metricMode = false;
   String _themeLabel = 'Stride dark';
 
@@ -48,6 +50,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           false;
       _challengeInvites = prefs.getBool('stride.challenge_invites') ?? true;
       _goalNotifications = prefs.getBool('stride.goal_notifications') ?? true;
+      _streakNotifications =
+          prefs.getBool('stride.streak_notifications') ?? true;
       _metricMode = prefs.getBool('stride.metric_mode') ?? false;
       _themeLabel = prefs.getString('stride.theme') ?? 'Stride dark';
       _loading = false;
@@ -73,16 +77,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await prefs.setBool('stride.private_profile', _privateProfile);
     await prefs.setBool('stride.challenge_invites', _challengeInvites);
     await prefs.setBool('stride.goal_notifications', _goalNotifications);
+    await prefs.setBool('stride.streak_notifications', _streakNotifications);
     await prefs.setBool('stride.metric_mode', _metricMode);
     await prefs.setString('stride.theme', _themeLabel);
     await FirebaseFirestore.instance.collection('users').doc(_user.uid).set({
       'privateProfile': _privateProfile,
       'challengeInvites': _challengeInvites,
       'goalNotifications': _goalNotifications,
+      'streakNotifications': _streakNotifications,
       'metricMode': _metricMode,
       'theme': _themeLabel,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+  }
+
+  Future<void> _syncReminderPreferences() async {
+    final granted = await ReminderService.requestPermission();
+    if (!granted) return;
+    await _savePreferences();
+    await ReminderService.syncDailyReminders(
+      goalEnabled: _goalNotifications,
+      streakEnabled: _streakNotifications,
+      challengeEnabled: _challengeInvites,
+    );
   }
 
   Future<void> _exportData() async {
@@ -334,7 +351,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: _challengeInvites,
                 onChanged: (value) {
                   setState(() => _challengeInvites = value);
-                  _savePreferences();
+                  _syncReminderPreferences();
                 },
                 title: const Text('Challenge invitations'),
                 subtitle: const Text('Allow friends to invite you'),
@@ -344,11 +361,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: _goalNotifications,
                 onChanged: (value) {
                   setState(() => _goalNotifications = value);
-                  _savePreferences();
+                  _syncReminderPreferences();
                 },
                 title: const Text('Goal reminders'),
                 subtitle: const Text('Use preference for future reminders'),
                 secondary: const Icon(Icons.notifications_none_rounded),
+              ),
+              SwitchListTile(
+                value: _streakNotifications,
+                onChanged: (value) {
+                  setState(() => _streakNotifications = value);
+                  _syncReminderPreferences();
+                },
+                title: const Text('Streak reminders'),
+                subtitle: const Text('Protect today’s activity streak'),
+                secondary: const Icon(Icons.local_fire_department_outlined),
               ),
               SwitchListTile(
                 value: _metricMode,

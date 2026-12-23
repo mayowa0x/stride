@@ -61,6 +61,10 @@
 		<string>Stride reads health data when you choose to connect Apple Health.</string>
 		<key>NSHealthUpdateUsageDescription</key>
 		<string>Stride exports your daily step total to Apple Health with your permission.</string>
+		<key>UIBackgroundModes</key>
+		<array>
+			<string>remote-notification</string>
+		</array>
 		<key>UISupportedInterfaceOrientations</key>
 		<array>
 			<string>UIInterfaceOrientationPortrait</string>
