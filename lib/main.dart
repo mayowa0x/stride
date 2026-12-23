@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -120,6 +121,8 @@ class _StrideHomePageState extends State<StrideHomePage> {
   static const _historyPrefix = 'stride.history.';
 
   late SharedPreferences _prefs;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _goalSubscription;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _historySubscription;
   StreamSubscription<StepCount>? _stepSubscription;
   StreamSubscription<PedestrianStatus>? _statusSubscription;
   StreamSubscription<UserAccelerometerEvent>? _motionSubscription;
@@ -148,6 +151,7 @@ class _StrideHomePageState extends State<StrideHomePage> {
     _activeDay = today;
     _steps = _prefs.getInt('$_historyPrefix$today') ?? 0;
     await _loadHistory();
+    await _syncCloud();
     await _requestPermission();
   }
 
@@ -158,6 +162,75 @@ class _StrideHomePageState extends State<StrideHomePage> {
       final key = _dayKey(day);
       _history[key] = _prefs.getInt('$_historyPrefix$key') ?? 0;
     }
+  }
+
+  Future<void> _syncCloud() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    final firestore = FirebaseFirestore.instance;
+    final profileRef = firestore.collection('users').doc(user.uid);
+
+    final profile = await profileRef.get();
+    if (profile.exists) {
+      final cloudGoal = profile.data()?['dailyGoal'] as int?;
+      if (cloudGoal != null) {
+        _goal = cloudGoal;
+        await _prefs.setInt(_goalKey, cloudGoal);
+      }
+    }
+
+    final today = _dayKey(DateTime.now());
+    final history = await profileRef.collection('history').get();
+    for (final document in history.docs) {
+      final cloudSteps = (document.data()['steps'] as num?)?.toInt() ?? 0;
+      final localSteps = _prefs.getInt('$_historyPrefix${document.id}') ?? 0;
+      final steps = max(localSteps, cloudSteps);
+      _history[document.id] = steps;
+      await _prefs.setInt('$_historyPrefix${document.id}', steps);
+    }
+    _steps = max(_steps, _history[today] ?? 0);
+    setState(() {});
+
+    _goalSubscription?.cancel();
+    _goalSubscription = profileRef.snapshots().listen((snapshot) {
+      final cloudGoal = snapshot.data()?['dailyGoal'] as int?;
+      if (cloudGoal != null && cloudGoal != _goal) {
+        setState(() => _goal = cloudGoal);
+        _prefs.setInt(_goalKey, cloudGoal);
+      }
+    });
+
+    _historySubscription?.cancel();
+    _historySubscription = profileRef.collection('history').snapshots().listen((
+      snapshot,
+    ) async {
+      for (final change in snapshot.docChanges) {
+        final document = change.doc;
+        final cloudSteps = (document.data()?['steps'] as num?)?.toInt() ?? 0;
+        final localSteps = _prefs.getInt('$_historyPrefix${document.id}') ?? 0;
+        final steps = max(localSteps, cloudSteps);
+        _history[document.id] = steps;
+        await _prefs.setInt('$_historyPrefix${document.id}', steps);
+        if (document.id == _dayKey(DateTime.now())) {
+          setState(() => _steps = max(_steps, steps));
+        }
+      }
+    });
+  }
+
+  Future<void> _saveCloudDay(String day, int steps) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    await FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .collection('history')
+        .doc(day)
+        .set({
+          'steps': steps,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
   }
 
   Future<void> _requestPermission() async {
@@ -241,6 +314,7 @@ class _StrideHomePageState extends State<StrideHomePage> {
       _history[today] = nextSteps;
     });
     _prefs.setInt('$_historyPrefix$today', nextSteps);
+    _saveCloudDay(today, nextSteps);
   }
 
   void _onStepCountError(Object error) {
@@ -254,6 +328,13 @@ class _StrideHomePageState extends State<StrideHomePage> {
   Future<void> _setGoal(int goal) async {
     setState(() => _goal = goal);
     await _prefs.setInt(_goalKey, goal);
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null) {
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+        'dailyGoal': goal,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    }
   }
 
   void _showGoalPicker() {
@@ -311,6 +392,8 @@ class _StrideHomePageState extends State<StrideHomePage> {
 
   @override
   void dispose() {
+    _goalSubscription?.cancel();
+    _historySubscription?.cancel();
     _stepSubscription?.cancel();
     _statusSubscription?.cancel();
     _motionSubscription?.cancel();
