@@ -1,13 +1,26 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:fl_chart/fl_chart.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:pedometer/pedometer.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:sensors_plus/sensors_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-void main() {
+import 'screens/auth_screen.dart';
+import 'screens/onboarding_screen.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {
+    // The app remains usable until Firebase platform configuration is added.
+  }
   runApp(const StrideApp());
 }
 
@@ -28,9 +41,67 @@ class StrideApp extends StatelessWidget {
           secondary: Color(0xFF8EA7FF),
           surface: Color(0xFF151B2E),
         ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: const Color(0xFF151B2E),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: BorderSide.none,
+          ),
+        ),
       ),
-      home: const StrideHomePage(),
+      home: const StrideStart(),
     );
+  }
+}
+
+class StrideStart extends StatefulWidget {
+  const StrideStart({super.key});
+
+  @override
+  State<StrideStart> createState() => _StrideStartState();
+}
+
+class _StrideStartState extends State<StrideStart> {
+  bool _loading = true;
+  Widget _next = const StrideHomePage();
+
+  @override
+  void initState() {
+    super.initState();
+    _resolveStart();
+  }
+
+  Future<void> _resolveStart() async {
+    final prefs = await SharedPreferences.getInstance();
+    final onboardingComplete =
+        prefs.getBool('stride.onboarding_complete') ?? false;
+    final firebaseReady = Firebase.apps.isNotEmpty;
+    final signedIn =
+        Firebase.apps.isNotEmpty && FirebaseAuth.instance.currentUser != null;
+
+    setState(() {
+      if (!onboardingComplete) {
+        _next = const OnboardingScreen();
+      } else if (!signedIn && firebaseReady) {
+        _next = const AuthScreen();
+      } else {
+        _next = const StrideHomePage();
+      }
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(color: Color(0xFF6EE7A8)),
+        ),
+      );
+    }
+    return _next;
   }
 }
 
@@ -48,16 +119,18 @@ class _StrideHomePageState extends State<StrideHomePage> {
   late SharedPreferences _prefs;
   StreamSubscription<StepCount>? _stepSubscription;
   StreamSubscription<PedestrianStatus>? _statusSubscription;
+  StreamSubscription<UserAccelerometerEvent>? _motionSubscription;
 
   int _steps = 0;
   int _goal = 8000;
   int _baseline = -1;
   String _status = 'Checking motion';
-  String _trackingMessage = 'Waiting for motion sensors';
+  String _activity = 'Stopped';
   bool _loading = true;
   String _activeDay = '';
 
   final Map<String, int> _history = {};
+  final List<double> _motionSamples = [];
 
   @override
   void initState() {
@@ -68,11 +141,9 @@ class _StrideHomePageState extends State<StrideHomePage> {
   Future<void> _initialize() async {
     _prefs = await SharedPreferences.getInstance();
     _goal = _prefs.getInt(_goalKey) ?? 8000;
-
     final today = _dayKey(DateTime.now());
     _activeDay = today;
     _steps = _prefs.getInt('$_historyPrefix$today') ?? 0;
-
     await _loadHistory();
     await _requestPermission();
   }
@@ -94,11 +165,9 @@ class _StrideHomePageState extends State<StrideHomePage> {
     if (!granted) {
       setState(() {
         _loading = false;
-        _trackingMessage = 'Motion access is needed to count steps';
       });
       return;
     }
-
     _startTracking();
   }
 
@@ -111,11 +180,46 @@ class _StrideHomePageState extends State<StrideHomePage> {
       (event) => setState(() => _status = event.status),
       onError: (_) => setState(() => _status = 'Unknown'),
     );
-
+    _motionSubscription = userAccelerometerEventStream().listen(
+      _onMotion,
+      onError: (_) {},
+    );
     setState(() {
       _loading = false;
-      _trackingMessage = 'Step tracking is live';
     });
+  }
+
+  void _onMotion(UserAccelerometerEvent event) {
+    final magnitude = sqrt(
+      event.x * event.x + event.y * event.y + event.z * event.z,
+    );
+    _motionSamples.add(magnitude);
+    if (_motionSamples.length > 12) {
+      _motionSamples.removeAt(0);
+    }
+    if (_motionSamples.length < 8) return;
+
+    final mean = _motionSamples.reduce((a, b) => a + b) / _motionSamples.length;
+    final variance =
+        _motionSamples
+            .map((sample) => pow(sample - mean, 2).toDouble())
+            .reduce((a, b) => a + b) /
+        _motionSamples.length;
+    final intensity = sqrt(variance);
+
+    String detected;
+    if (intensity < 0.12) {
+      detected = 'Stopped';
+    } else if (intensity < 0.55) {
+      detected = 'Walking';
+    } else if (intensity < 1.25) {
+      detected = 'Jogging';
+    } else {
+      detected = 'Running';
+    }
+    if (detected != _activity) {
+      setState(() => _activity = detected);
+    }
   }
 
   void _onStepCount(StepCount event) {
@@ -125,11 +229,7 @@ class _StrideHomePageState extends State<StrideHomePage> {
       _baseline = event.steps;
       _steps = 0;
     }
-
-    if (_baseline < 0) {
-      _baseline = event.steps;
-    }
-
+    if (_baseline < 0) _baseline = event.steps;
     final nextSteps = event.steps >= _baseline
         ? event.steps - _baseline
         : event.steps;
@@ -142,8 +242,6 @@ class _StrideHomePageState extends State<StrideHomePage> {
 
   void _onStepCountError(Object error) {
     setState(() {
-      _trackingMessage =
-          'Sensors unavailable. You can still set goals and view history.';
       _status = 'Unavailable';
     });
   }
@@ -160,52 +258,51 @@ class _StrideHomePageState extends State<StrideHomePage> {
       context: context,
       backgroundColor: const Color(0xFF151B2E),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (context) {
-        const options = [5000, 8000, 10000, 12000, 15000];
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
                   width: 42,
                   height: 4,
-                  margin: const EdgeInsets.only(bottom: 16),
+                  margin: const EdgeInsets.only(bottom: 18),
                   decoration: BoxDecoration(
                     color: Colors.white24,
                     borderRadius: BorderRadius.circular(999),
                   ),
                 ),
-                const Text(
-                  'Daily goal',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+              ),
+              const Text(
+                'Daily goal',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 10),
+              for (final option in const [5000, 8000, 10000, 12000, 15000])
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(NumberFormat.decimalPattern().format(option)),
+                  subtitle: Text('$option steps'),
+                  trailing: _goal == option
+                      ? const Icon(
+                          Icons.check_circle_rounded,
+                          color: Color(0xFF6EE7A8),
+                        )
+                      : null,
+                  onTap: () {
+                    _setGoal(option);
+                    Navigator.pop(context);
+                  },
                 ),
-                const SizedBox(height: 12),
-                for (final option in options)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(NumberFormat.compact().format(option)),
-                    subtitle: Text('$option steps'),
-                    trailing: _goal == option
-                        ? const Icon(
-                            Icons.check_circle_rounded,
-                            color: Color(0xFF6EE7A8),
-                          )
-                        : null,
-                    onTap: () {
-                      _setGoal(option);
-                      Navigator.pop(context);
-                    },
-                  ),
-              ],
-            ),
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -213,6 +310,7 @@ class _StrideHomePageState extends State<StrideHomePage> {
   void dispose() {
     _stepSubscription?.cancel();
     _statusSubscription?.cancel();
+    _motionSubscription?.cancel();
     super.dispose();
   }
 
@@ -230,71 +328,96 @@ class _StrideHomePageState extends State<StrideHomePage> {
                 onRefresh: _initialize,
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
                   children: [
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              DateFormat('EEEE, MMM d').format(DateTime.now()),
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.58),
-                                fontSize: 13,
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                DateFormat(
+                                  'EEEE, MMM d',
+                                ).format(DateTime.now()),
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.52),
+                                  fontSize: 13,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            const Text(
-                              'Good morning',
-                              style: TextStyle(
-                                fontSize: 26,
-                                fontWeight: FontWeight.w800,
+                              const SizedBox(height: 4),
+                              const Text(
+                                'Your stride',
+                                style: TextStyle(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.7,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                         Container(
-                          width: 46,
-                          height: 46,
+                          width: 48,
+                          height: 48,
+                          padding: const EdgeInsets.all(3),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF151B2E),
-                            borderRadius: BorderRadius.circular(16),
+                            shape: BoxShape.circle,
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF6EE7A8), Color(0xFF8EA7FF)],
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(
+                                  0xFF6EE7A8,
+                                ).withValues(alpha: 0.16),
+                                blurRadius: 18,
+                              ),
+                            ],
                           ),
-                          child: const Icon(
-                            Icons.person_outline_rounded,
-                            color: Color(0xFF8EA7FF),
+                          child: const CircleAvatar(
+                            backgroundColor: Color(0xFF151B2E),
+                            child: Icon(
+                              Icons.person_rounded,
+                              color: Color(0xFF8EA7FF),
+                            ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 22),
                     Container(
-                      padding: const EdgeInsets.all(22),
+                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
                       decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(30),
                         gradient: const LinearGradient(
                           colors: [Color(0xFF1B2A42), Color(0xFF151B2E)],
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                         ),
-                        borderRadius: BorderRadius.circular(28),
                         border: Border.all(color: Colors.white10),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.18),
+                            blurRadius: 30,
+                            offset: const Offset(0, 14),
+                          ),
+                        ],
                       ),
                       child: Column(
                         children: [
                           SizedBox(
-                            width: 190,
-                            height: 190,
+                            width: 188,
+                            height: 188,
                             child: Stack(
                               alignment: Alignment.center,
                               children: [
                                 SizedBox(
-                                  width: 190,
-                                  height: 190,
+                                  width: 188,
+                                  height: 188,
                                   child: CircularProgressIndicator(
                                     value: progress,
-                                    strokeWidth: 14,
+                                    strokeWidth: 13,
                                     strokeCap: StrokeCap.round,
                                     backgroundColor: Colors.white10,
                                     valueColor: const AlwaysStoppedAnimation(
@@ -306,11 +429,14 @@ class _StrideHomePageState extends State<StrideHomePage> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Text(
-                                      NumberFormat.compact().format(_steps),
+                                      NumberFormat.decimalPattern().format(
+                                        _steps,
+                                      ),
                                       style: const TextStyle(
-                                        fontSize: 46,
+                                        fontSize: 43,
                                         height: 1,
                                         fontWeight: FontWeight.w800,
+                                        letterSpacing: -1,
                                       ),
                                     ),
                                     const SizedBox(height: 8),
@@ -328,29 +454,32 @@ class _StrideHomePageState extends State<StrideHomePage> {
                               ],
                             ),
                           ),
-                          const SizedBox(height: 18),
+                          const SizedBox(height: 14),
                           Text(
                             '${(_goal - _steps).clamp(0, _goal)} steps to goal',
                             style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.72),
+                              color: Colors.white.withValues(alpha: 0.68),
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                          const SizedBox(height: 10),
-                          OutlinedButton(
+                          const SizedBox(height: 12),
+                          FilledButton.tonal(
                             onPressed: _showGoalPicker,
-                            style: OutlinedButton.styleFrom(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(
+                                0xFF6EE7A8,
+                              ).withValues(alpha: 0.12),
                               foregroundColor: const Color(0xFF6EE7A8),
-                              side: const BorderSide(color: Color(0xFF315A49)),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(14),
                               ),
                             ),
-                            child: Text('Goal: $_goal'),
+                            child: Text('Goal  ·  $_goal'),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
                     Row(
                       children: [
                         Expanded(
@@ -373,24 +502,12 @@ class _StrideHomePageState extends State<StrideHomePage> {
                       ],
                     ),
                     const SizedBox(height: 20),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'This week',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          _trackingMessage,
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.42),
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
+                    const Text(
+                      'This week',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                     const SizedBox(height: 12),
                     Container(
@@ -398,67 +515,51 @@ class _StrideHomePageState extends State<StrideHomePage> {
                       padding: const EdgeInsets.fromLTRB(12, 18, 18, 10),
                       decoration: BoxDecoration(
                         color: const Color(0xFF151B2E),
-                        borderRadius: BorderRadius.circular(22),
+                        borderRadius: BorderRadius.circular(24),
                         border: Border.all(color: Colors.white10),
                       ),
                       child: _WeekChart(history: _history, goal: _goal),
                     ),
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 14,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF151B2E),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              color: const Color(
-                                0xFF6EE7A8,
-                              ).withValues(alpha: 0.12),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.directions_walk_rounded,
-                              color: Color(0xFF6EE7A8),
-                            ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _StatusCard(
+                            icon: Icons.bolt_rounded,
+                            label: 'Activity',
+                            value: _activity,
+                            color: _activityColor(_activity),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Current status',
-                                  style: TextStyle(
-                                    color: Colors.white54,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                Text(
-                                  _status,
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _StatusCard(
+                            icon: Icons.sensors_rounded,
+                            label: 'Sensor',
+                            value: _status,
+                            color: const Color(0xFF8EA7FF),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
       ),
     );
+  }
+
+  Color _activityColor(String activity) {
+    switch (activity) {
+      case 'Running':
+        return const Color(0xFFFF7A90);
+      case 'Jogging':
+        return const Color(0xFFFFB86B);
+      case 'Walking':
+        return const Color(0xFF6EE7A8);
+      default:
+        return Colors.white54;
+    }
   }
 }
 
@@ -496,7 +597,67 @@ class _MetricCard extends StatelessWidget {
           const SizedBox(height: 3),
           Text(
             value,
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusCard extends StatelessWidget {
+  const _StatusCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF151B2E),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(color: Colors.white54, fontSize: 11),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -544,9 +705,7 @@ class _WeekChart extends StatelessWidget {
               reservedSize: 28,
               getTitlesWidget: (value, meta) {
                 final index = value.toInt();
-                if (index < 0 || index > 6) {
-                  return const SizedBox.shrink();
-                }
+                if (index < 0 || index > 6) return const SizedBox.shrink();
                 final day = now.subtract(Duration(days: 6 - index));
                 return Padding(
                   padding: const EdgeInsets.only(top: 8),

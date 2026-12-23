@@ -10,6 +10,9 @@ Stride is a cross-platform step tracking app built with Flutter for Android and 
 - Seven-day activity chart
 - Persistent local history and goals
 - Android and iOS permission handling
+- Three-screen onboarding and branded splash screen
+- Firebase email, Google, and phone account authentication
+- On-device walking, jogging, running, and stopped activity detection
 
 ## Development
 
