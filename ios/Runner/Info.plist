@@ -55,6 +55,8 @@
 		<string>Main</string>
 		<key>NSMotionUsageDescription</key>
 		<string>Stride uses motion data to count your daily steps.</string>
+		<key>NSLocationWhenInUseUsageDescription</key>
+		<string>Stride records walking routes only while you use route tracking.</string>
 		<key>UISupportedInterfaceOrientations</key>
 		<array>
 			<string>UIInterfaceOrientationPortrait</string>

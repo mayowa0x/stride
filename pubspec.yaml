@@ -47,6 +47,7 @@ dependencies:
   share_plus: ^13.3.1
   screenshot: ^3.0.0
   path_provider: ^2.1.6
+  geolocator: ^14.2.0
 
 dev_dependencies:
   flutter_test:
