@@ -44,6 +44,9 @@ dependencies:
   google_sign_in: ^7.2.0
   sensors_plus: ^7.1.1
   cloud_firestore: ^7.3.0
+  share_plus: ^13.3.1
+  screenshot: ^3.0.0
+  path_provider: ^2.1.6
 
 dev_dependencies:
   flutter_test:

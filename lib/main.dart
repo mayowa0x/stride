@@ -16,6 +16,7 @@ import 'firebase_options.dart';
 import 'screens/auth_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/social_screen.dart';
+import 'screens/insights_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -634,12 +635,39 @@ class _StrideHomePageState extends State<StrideHomePage> {
                       ],
                     ),
                     const SizedBox(height: 20),
-                    const Text(
-                      'This week',
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                      ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'This week',
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => InsightsScreen(
+                                  steps: _steps,
+                                  goal: _goal,
+                                  history: _history,
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(
+                            Icons.auto_awesome_rounded,
+                            size: 18,
+                            color: Color(0xFF6EE7A8),
+                          ),
+                          label: const Text(
+                            'Insights',
+                            style: TextStyle(color: Color(0xFF6EE7A8)),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 12),
                     Container(
