@@ -16,10 +16,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
 import 'screens/auth_screen.dart';
 import 'screens/onboarding_screen.dart';
-import 'screens/social_screen.dart';
 import 'screens/insights_screen.dart';
 import 'screens/routes_screen.dart';
 import 'screens/health_screen.dart';
+import 'screens/settings_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -526,14 +526,14 @@ class _StrideHomePageState extends State<StrideHomePage> {
                             onTap: () {
                               Navigator.of(context).push(
                                 MaterialPageRoute(
-                                  builder: (_) => const SocialScreen(),
+                                  builder: (_) => const SettingsScreen(),
                                 ),
                               );
                             },
                             child: const CircleAvatar(
                               backgroundColor: Color(0xFF151B2E),
                               child: Icon(
-                                Icons.groups_rounded,
+                                Icons.person_rounded,
                                 color: Color(0xFF8EA7FF),
                               ),
                             ),
