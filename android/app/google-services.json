@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "720854148989",
+    "project_id": "stride-b71b0",
+    "storage_bucket": "stride-b71b0.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:720854148989:android:2f4dd24955042193f7ce14",
+        "android_client_info": {
+          "package_name": "com.mayowa0x.stride"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDtxZW1wXIhvPA4HwC6i9cJ4HLFCkfwxxg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
