@@ -6,6 +6,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:home_widget/home_widget.dart';
 import 'package:intl/intl.dart';
 import 'package:pedometer/pedometer.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -156,6 +157,7 @@ class _StrideHomePageState extends State<StrideHomePage> {
     await _loadHistory();
     await _syncCloud();
     await _requestPermission();
+    await _updateHomeWidget();
   }
 
   Future<void> _loadHistory() async {
@@ -336,7 +338,7 @@ class _StrideHomePageState extends State<StrideHomePage> {
     }
   }
 
-  void _onStepCount(StepCount event) {
+  Future<void> _onStepCount(StepCount event) async {
     final today = _dayKey(DateTime.now());
     if (_activeDay != today) {
       _activeDay = today;
@@ -352,6 +354,7 @@ class _StrideHomePageState extends State<StrideHomePage> {
       _history[today] = nextSteps;
     });
     _prefs.setInt('$_historyPrefix$today', nextSteps);
+    await _updateHomeWidget();
     _saveCloudDay(today, nextSteps);
   }
 
@@ -363,9 +366,27 @@ class _StrideHomePageState extends State<StrideHomePage> {
 
   String _dayKey(DateTime date) => DateFormat('yyyy-MM-dd').format(date);
 
+  Future<void> _updateHomeWidget() async {
+    await HomeWidget.saveWidgetData<String>(
+      'stride_steps',
+      NumberFormat.decimalPattern().format(_steps),
+    );
+    await HomeWidget.saveWidgetData<String>('stride_goal', '$_goal');
+    await HomeWidget.saveWidgetData<String>(
+      'stride_progress',
+      '${((_steps / _goal).clamp(0.0, 1.0) * 100).round()}%',
+    );
+    await HomeWidget.updateWidget(
+      name: 'StrideWidgetProvider',
+      androidName: 'StrideWidgetProvider',
+      qualifiedAndroidName: 'com.mayowa0x.stride.StrideWidgetProvider',
+    );
+  }
+
   Future<void> _setGoal(int goal) async {
     setState(() => _goal = goal);
     await _prefs.setInt(_goalKey, goal);
+    await _updateHomeWidget();
     final user = FirebaseAuth.instance.currentUser;
     if (user != null) {
       await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
