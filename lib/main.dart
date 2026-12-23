@@ -19,6 +19,7 @@ import 'screens/onboarding_screen.dart';
 import 'screens/social_screen.dart';
 import 'screens/insights_screen.dart';
 import 'screens/routes_screen.dart';
+import 'screens/health_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -767,6 +768,65 @@ class _StrideHomePageState extends State<StrideHomePage> {
                                   ),
                                   Text(
                                     'Record a route and view your history',
+                                    style: TextStyle(
+                                      color: Colors.white54,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              color: Colors.white38,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const HealthScreen(),
+                          ),
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF151B2E),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: Colors.white10),
+                        ),
+                        child: const Row(
+                          children: [
+                            CircleAvatar(
+                              backgroundColor: Color(0xFF1B2A42),
+                              child: Icon(
+                                Icons.favorite_rounded,
+                                color: Color(0xFFFF7A90),
+                              ),
+                            ),
+                            SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Health sync',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Connect Health Connect or Apple Health',
                                     style: TextStyle(
                                       color: Colors.white54,
                                       fontSize: 12,

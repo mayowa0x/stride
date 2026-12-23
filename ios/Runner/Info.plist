@@ -57,6 +57,10 @@
 		<string>Stride uses motion data to count your daily steps.</string>
 		<key>NSLocationWhenInUseUsageDescription</key>
 		<string>Stride records walking routes only while you use route tracking.</string>
+		<key>NSHealthShareUsageDescription</key>
+		<string>Stride reads health data when you choose to connect Apple Health.</string>
+		<key>NSHealthUpdateUsageDescription</key>
+		<string>Stride exports your daily step total to Apple Health with your permission.</string>
 		<key>UISupportedInterfaceOrientations</key>
 		<array>
 			<string>UIInterfaceOrientationPortrait</string>
