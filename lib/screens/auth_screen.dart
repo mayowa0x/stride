@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
@@ -28,11 +29,26 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
-  void _openHome() {
+  Future<void> _openHome() async {
+    await _ensureProfile();
+    if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const StrideHomePage()),
       (_) => false,
     );
+  }
+
+  Future<void> _ensureProfile() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+      'email': user.email?.toLowerCase(),
+      'phone': user.phoneNumber,
+      'displayName':
+          user.displayName ?? user.email?.split('@').first ?? 'Stride user',
+      'photoUrl': user.photoURL,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   Future<void> _emailSignIn({required bool createAccount}) async {

@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
 import 'screens/auth_screen.dart';
 import 'screens/onboarding_screen.dart';
+import 'screens/social_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -178,6 +179,15 @@ class _StrideHomePageState extends State<StrideHomePage> {
         _goal = cloudGoal;
         await _prefs.setInt(_goalKey, cloudGoal);
       }
+    } else {
+      await profileRef.set({
+        'email': user.email?.toLowerCase(),
+        'phone': user.phoneNumber,
+        'displayName':
+            user.displayName ?? user.email?.split('@').first ?? 'Stride user',
+        'photoUrl': user.photoURL,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
     }
 
     final today = _dayKey(DateTime.now());
@@ -222,7 +232,8 @@ class _StrideHomePageState extends State<StrideHomePage> {
   Future<void> _saveCloudDay(String day, int steps) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
-    await FirebaseFirestore.instance
+    final firestore = FirebaseFirestore.instance;
+    await firestore
         .collection('users')
         .doc(user.uid)
         .collection('history')
@@ -231,6 +242,31 @@ class _StrideHomePageState extends State<StrideHomePage> {
           'steps': steps,
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
+
+    final challenges = await firestore.collection('challenges').limit(50).get();
+    for (final challenge in challenges.docs) {
+      var changed = false;
+      final participants =
+          (challenge.data()['participants'] as List<dynamic>? ?? []).map((
+            participant,
+          ) {
+            if (participant is Map && participant['uid'] == user.uid) {
+              changed = true;
+              return {
+                'uid': user.uid,
+                'name':
+                    user.displayName ??
+                    user.email?.split('@').first ??
+                    'Stride user',
+                'steps': steps,
+              };
+            }
+            return Map<String, dynamic>.from(participant as Map);
+          }).toList();
+      if (changed) {
+        await challenge.reference.update({'participants': participants});
+      }
+    }
   }
 
   Future<void> _requestPermission() async {
@@ -461,11 +497,21 @@ class _StrideHomePageState extends State<StrideHomePage> {
                               ),
                             ],
                           ),
-                          child: const CircleAvatar(
-                            backgroundColor: Color(0xFF151B2E),
-                            child: Icon(
-                              Icons.person_rounded,
-                              color: Color(0xFF8EA7FF),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(24),
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const SocialScreen(),
+                                ),
+                              );
+                            },
+                            child: const CircleAvatar(
+                              backgroundColor: Color(0xFF151B2E),
+                              child: Icon(
+                                Icons.groups_rounded,
+                                color: Color(0xFF8EA7FF),
+                              ),
                             ),
                           ),
                         ),
