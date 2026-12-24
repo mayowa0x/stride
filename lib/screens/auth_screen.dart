@@ -4,8 +4,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
-import '../main.dart';
-
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
 
@@ -32,10 +30,7 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _openHome() async {
     await _ensureProfile();
     if (!mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const StrideHomePage()),
-      (_) => false,
-    );
+    Navigator.of(context).pushNamedAndRemoveUntil('/home', (_) => false);
   }
 
   Future<void> _ensureProfile() async {

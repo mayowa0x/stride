@@ -23,12 +23,11 @@ import 'screens/health_screen.dart';
 import 'screens/settings_screen.dart';
 import 'services/reminder_service.dart';
 import 'services/health_sync_service.dart';
-
-final strideThemeMode = ValueNotifier<ThemeMode>(ThemeMode.dark);
-final strideThemeLabel = ValueNotifier<String>('Stride dark');
+import 'theme_controller.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await strideThemeController.load();
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
@@ -46,10 +45,10 @@ class StrideApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<ThemeMode>(
-      valueListenable: strideThemeMode,
-      builder: (context, themeMode, _) {
-        final midnight = strideThemeLabel.value == 'Midnight';
+    return AnimatedBuilder(
+      animation: strideThemeController,
+      builder: (context, _) {
+        final midnight = strideThemeController.label == 'Midnight';
         final darkScheme = midnight
             ? const ColorScheme.dark(
                 primary: Color(0xFF6EE7A8),
@@ -64,7 +63,7 @@ class StrideApp extends StatelessWidget {
         return MaterialApp(
           title: 'Stride',
           debugShowCheckedModeBanner: false,
-          themeMode: themeMode,
+          themeMode: strideThemeController.mode,
           theme: ThemeData(
             useMaterial3: true,
             brightness: Brightness.light,
@@ -89,6 +88,10 @@ class StrideApp extends StatelessWidget {
               ),
             ),
           ),
+          routes: {
+            '/home': (_) => const StrideHomePage(),
+            '/auth': (_) => const AuthScreen(),
+          },
           home: const StrideStart(),
         );
       },
@@ -115,13 +118,6 @@ class _StrideStartState extends State<StrideStart> {
 
   Future<void> _resolveStart() async {
     final prefs = await SharedPreferences.getInstance();
-    final themeLabel = prefs.getString('stride.theme') ?? 'Stride dark';
-    strideThemeLabel.value = themeLabel;
-    strideThemeMode.value = switch (themeLabel) {
-      'Midnight' => ThemeMode.dark,
-      'System' => ThemeMode.system,
-      _ => ThemeMode.dark,
-    };
     final onboardingComplete =
         prefs.getBool('stride.onboarding_complete') ?? false;
     final firebaseReady = Firebase.apps.isNotEmpty;

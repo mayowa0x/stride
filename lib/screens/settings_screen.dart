@@ -8,10 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import 'auth_screen.dart';
 import 'social_screen.dart';
 import '../services/reminder_service.dart';
-import '../main.dart';
+import '../theme_controller.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -60,6 +59,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _themeLabel = prefs.getString('stride.theme') ?? 'Stride dark';
       _loading = false;
     });
+    strideThemeController.applyLabel(_themeLabel);
   }
 
   Future<void> _saveProfile() async {
@@ -70,11 +70,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'displayName': name,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
-    strideThemeLabel.value = _themeLabel;
-    strideThemeMode.value = switch (_themeLabel) {
-      'System' => ThemeMode.system,
-      _ => ThemeMode.dark,
-    };
+    await strideThemeController.setTheme(_themeLabel);
     if (!mounted) return;
     ScaffoldMessenger.of(
       context,
@@ -181,10 +177,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _signOut() async {
     await FirebaseAuth.instance.signOut();
     if (!mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const AuthScreen()),
-      (_) => false,
-    );
+    Navigator.of(context).pushNamedAndRemoveUntil('/auth', (_) => false);
   }
 
   Future<void> _deleteAccount() async {
@@ -219,10 +212,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           .delete();
       await _user.delete();
       if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const AuthScreen()),
-        (_) => false,
-      );
+      Navigator.of(context).pushNamedAndRemoveUntil('/auth', (_) => false);
     } on FirebaseAuthException catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -401,6 +391,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onChanged: (value) {
                   if (value == null) return;
                   setState(() => _themeLabel = value);
+                  strideThemeController.setTheme(value);
                   _savePreferences();
                 },
                 child: Column(
