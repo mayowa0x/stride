@@ -1,13 +1,17 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import 'auth_screen.dart';
 import 'social_screen.dart';
 import '../services/reminder_service.dart';
+import '../main.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -66,6 +70,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'displayName': name,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+    strideThemeLabel.value = _themeLabel;
+    strideThemeMode.value = switch (_themeLabel) {
+      'System' => ThemeMode.system,
+      _ => ThemeMode.dark,
+    };
     if (!mounted) return;
     ScaffoldMessenger.of(
       context,
@@ -120,23 +129,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       },
       'history': history,
     });
+    final directory = await getTemporaryDirectory();
+    final file = File(
+      '${directory.path}/stride-export-${DateTime.now().millisecondsSinceEpoch}.json',
+    );
+    await file.writeAsString(export);
     if (!mounted) return;
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Data export'),
-        content: SingleChildScrollView(
-          child: SelectableText(
-            export,
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
+    await SharePlus.instance.share(
+      ShareParams(
+        text: 'My Stride local data export',
+        subject: 'Stride data export',
+        files: [XFile(file.path)],
       ),
     );
   }

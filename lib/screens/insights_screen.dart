@@ -6,6 +6,27 @@ import 'package:path_provider/path_provider.dart';
 import 'package:screenshot/screenshot.dart';
 import 'package:share_plus/share_plus.dart';
 
+int calculateDailyStreak({
+  required Map<String, int> history,
+  required int goal,
+  required DateTime today,
+}) {
+  var day = DateTime(today.year, today.month, today.day);
+  final todayKey = DateFormat('yyyy-MM-dd').format(day);
+  if ((history[todayKey] ?? 0) < goal) {
+    day = day.subtract(const Duration(days: 1));
+  }
+
+  var streak = 0;
+  for (var index = 0; index < 365; index++) {
+    final key = DateFormat('yyyy-MM-dd').format(day);
+    if ((history[key] ?? 0) < goal) break;
+    streak++;
+    day = day.subtract(const Duration(days: 1));
+  }
+  return streak;
+}
+
 class InsightsScreen extends StatefulWidget {
   const InsightsScreen({
     super.key,
@@ -27,20 +48,11 @@ class _InsightsScreenState extends State<InsightsScreen> {
   bool _sharing = false;
 
   int get _streak {
-    var streak = 0;
-    var day = DateTime.now();
-    final todayKey = DateFormat('yyyy-MM-dd').format(day);
-    if ((widget.history[todayKey] ?? 0) < widget.goal) {
-      day = day.subtract(const Duration(days: 1));
-    }
-    while (true) {
-      final key = DateFormat('yyyy-MM-dd').format(day);
-      if ((widget.history[key] ?? 0) < widget.goal) break;
-      streak++;
-      day = day.subtract(const Duration(days: 1));
-      if (streak > 365) break;
-    }
-    return streak;
+    return calculateDailyStreak(
+      history: widget.history,
+      goal: widget.goal,
+      today: DateTime.now(),
+    );
   }
 
   List<_Achievement> get _achievements {

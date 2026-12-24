@@ -78,21 +78,21 @@ flutter:
   # the material Icons class.
   uses-material-design: true
   assets:
-    - assets/stride_icon.png
+    - assets/stride_app_icon.jpg
 
 flutter_native_splash:
   color: "#0B1020"
-  image: assets/stride_icon.png
+  image: assets/stride_app_icon.jpg
   android: true
   ios: true
   android_12:
     color: "#0B1020"
-    image: assets/stride_icon.png
+    image: assets/stride_app_icon.jpg
 
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: assets/stride_icon.png
+  image_path: assets/stride_app_icon.jpg
   remove_alpha_ios: true
 
 

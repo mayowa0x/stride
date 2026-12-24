@@ -8,6 +8,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:stride/main.dart';
+import 'package:stride/screens/insights_screen.dart';
 
 void main() {
   testWidgets('Stride app starts', (WidgetTester tester) async {
@@ -15,5 +16,28 @@ void main() {
     await tester.pump();
 
     expect(find.byType(StrideApp), findsOneWidget);
+  });
+
+  test('daily streak counts completed consecutive dates', () {
+    final today = DateTime(2026, 12, 24);
+    final history = <String, int>{
+      '2026-12-24': 8000,
+      '2026-12-23': 9000,
+      '2026-12-22': 8200,
+      '2026-12-21': 1000,
+    };
+
+    expect(calculateDailyStreak(history: history, goal: 8000, today: today), 3);
+  });
+
+  test('incomplete today continues streak from yesterday', () {
+    final today = DateTime(2026, 12, 24);
+    final history = <String, int>{
+      '2026-12-24': 3000,
+      '2026-12-23': 9000,
+      '2026-12-22': 8200,
+    };
+
+    expect(calculateDailyStreak(history: history, goal: 8000, today: today), 2);
   });
 }

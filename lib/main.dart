@@ -6,6 +6,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:intl/intl.dart';
 import 'package:pedometer/pedometer.dart';
@@ -21,6 +22,10 @@ import 'screens/routes_screen.dart';
 import 'screens/health_screen.dart';
 import 'screens/settings_screen.dart';
 import 'services/reminder_service.dart';
+import 'services/health_sync_service.dart';
+
+final strideThemeMode = ValueNotifier<ThemeMode>(ThemeMode.dark);
+final strideThemeLabel = ValueNotifier<String>('Stride dark');
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,28 +46,52 @@ class StrideApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Stride',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF0B1020),
-        colorScheme: const ColorScheme.dark(
-          primary: Color(0xFF6EE7A8),
-          secondary: Color(0xFF8EA7FF),
-          surface: Color(0xFF151B2E),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: const Color(0xFF151B2E),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide.none,
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: strideThemeMode,
+      builder: (context, themeMode, _) {
+        final midnight = strideThemeLabel.value == 'Midnight';
+        final darkScheme = midnight
+            ? const ColorScheme.dark(
+                primary: Color(0xFF6EE7A8),
+                secondary: Color(0xFF8EA7FF),
+                surface: Color(0xFF10131F),
+              )
+            : const ColorScheme.dark(
+                primary: Color(0xFF6EE7A8),
+                secondary: Color(0xFF8EA7FF),
+                surface: Color(0xFF151B2E),
+              );
+        return MaterialApp(
+          title: 'Stride',
+          debugShowCheckedModeBanner: false,
+          themeMode: themeMode,
+          theme: ThemeData(
+            useMaterial3: true,
+            brightness: Brightness.light,
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xFF6EE7A8),
+              brightness: Brightness.light,
+            ),
           ),
-        ),
-      ),
-      home: const StrideStart(),
+          darkTheme: ThemeData(
+            useMaterial3: true,
+            brightness: Brightness.dark,
+            scaffoldBackgroundColor: midnight
+                ? const Color(0xFF080A12)
+                : const Color(0xFF0B1020),
+            colorScheme: darkScheme,
+            inputDecorationTheme: InputDecorationTheme(
+              filled: true,
+              fillColor: const Color(0xFF151B2E),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          home: const StrideStart(),
+        );
+      },
     );
   }
 }
@@ -86,6 +115,13 @@ class _StrideStartState extends State<StrideStart> {
 
   Future<void> _resolveStart() async {
     final prefs = await SharedPreferences.getInstance();
+    final themeLabel = prefs.getString('stride.theme') ?? 'Stride dark';
+    strideThemeLabel.value = themeLabel;
+    strideThemeMode.value = switch (themeLabel) {
+      'Midnight' => ThemeMode.dark,
+      'System' => ThemeMode.system,
+      _ => ThemeMode.dark,
+    };
     final onboardingComplete =
         prefs.getBool('stride.onboarding_complete') ?? false;
     final firebaseReady = Firebase.apps.isNotEmpty;
@@ -134,6 +170,7 @@ class _StrideHomePageState extends State<StrideHomePage> {
   StreamSubscription<StepCount>? _stepSubscription;
   StreamSubscription<PedestrianStatus>? _statusSubscription;
   StreamSubscription<UserAccelerometerEvent>? _motionSubscription;
+  StreamSubscription<Position>? _positionSubscription;
 
   int _steps = 0;
   int _goal = 8000;
@@ -160,6 +197,12 @@ class _StrideHomePageState extends State<StrideHomePage> {
     _steps = _prefs.getInt('$_historyPrefix$today') ?? 0;
     await _loadHistory();
     await _syncCloud();
+    final healthSteps = await HealthSyncService.readTodaySteps();
+    if (healthSteps > _steps) {
+      _steps = healthSteps;
+      _history[today] = healthSteps;
+      await _prefs.setInt('$_historyPrefix$today', healthSteps);
+    }
     await _requestPermission();
     await _updateHomeWidget();
   }
@@ -304,9 +347,33 @@ class _StrideHomePageState extends State<StrideHomePage> {
       _onMotion,
       onError: (_) {},
     );
+    _positionSubscription = Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.best,
+        distanceFilter: 5,
+      ),
+    ).listen(_onPosition, onError: (_) {});
     setState(() {
       _loading = false;
     });
+  }
+
+  double _speedMps = 0;
+  String _activityByMotion = 'Stopped';
+  String _activityBySpeed = 'Stopped';
+
+  void _onPosition(Position position) {
+    final speed = position.speed.isFinite ? position.speed : 0.0;
+    _speedMps = speed;
+    _activityBySpeed = _activityFromSpeed(speed);
+    _updateActivity();
+  }
+
+  String _activityFromSpeed(double speedMps) {
+    if (speedMps < 0.3) return 'Stopped';
+    if (speedMps < 1.5) return 'Walking';
+    if (speedMps < 2.8) return 'Jogging';
+    return 'Running';
   }
 
   void _onMotion(UserAccelerometerEvent event) {
@@ -314,10 +381,8 @@ class _StrideHomePageState extends State<StrideHomePage> {
       event.x * event.x + event.y * event.y + event.z * event.z,
     );
     _motionSamples.add(magnitude);
-    if (_motionSamples.length > 12) {
-      _motionSamples.removeAt(0);
-    }
-    if (_motionSamples.length < 8) return;
+    if (_motionSamples.length > 20) _motionSamples.removeAt(0);
+    if (_motionSamples.length < 12) return;
 
     final mean = _motionSamples.reduce((a, b) => a + b) / _motionSamples.length;
     final variance =
@@ -327,16 +392,19 @@ class _StrideHomePageState extends State<StrideHomePage> {
         _motionSamples.length;
     final intensity = sqrt(variance);
 
-    String detected;
-    if (intensity < 0.12) {
-      detected = 'Stopped';
-    } else if (intensity < 0.55) {
-      detected = 'Walking';
-    } else if (intensity < 1.25) {
-      detected = 'Jogging';
-    } else {
-      detected = 'Running';
-    }
+    _activityByMotion = intensity < 0.10
+        ? 'Stopped'
+        : intensity < 0.45
+        ? 'Walking'
+        : intensity < 1.05
+        ? 'Jogging'
+        : 'Running';
+    _updateActivity();
+  }
+
+  void _updateActivity() {
+    final hasReliableSpeed = _speedMps > 0;
+    final detected = hasReliableSpeed ? _activityBySpeed : _activityByMotion;
     if (detected != _activity) {
       setState(() => _activity = detected);
     }
@@ -358,6 +426,7 @@ class _StrideHomePageState extends State<StrideHomePage> {
       _history[today] = nextSteps;
     });
     _prefs.setInt('$_historyPrefix$today', nextSteps);
+    await HealthSyncService.exportTodaySteps(nextSteps);
     await _updateHomeWidget();
     _saveCloudDay(today, nextSteps);
   }
@@ -460,6 +529,7 @@ class _StrideHomePageState extends State<StrideHomePage> {
     _stepSubscription?.cancel();
     _statusSubscription?.cancel();
     _motionSubscription?.cancel();
+    _positionSubscription?.cancel();
     super.dispose();
   }
 
