@@ -319,6 +319,7 @@ class _StrideHomePageState extends State<StrideHomePage> {
   Future<void> _requestPermission() async {
     final activityPermission = await Permission.activityRecognition.request();
     final motionPermission = await Permission.sensors.request();
+    await Permission.locationWhenInUse.request();
     final granted = activityPermission.isGranted || motionPermission.isGranted;
 
     if (!granted) {
@@ -354,21 +355,23 @@ class _StrideHomePageState extends State<StrideHomePage> {
     });
   }
 
-  double _speedMps = 0;
+  bool _hasPositionFix = false;
+  String _candidateActivity = 'Stopped';
+  int _activitySamples = 0;
   String _activityByMotion = 'Stopped';
   String _activityBySpeed = 'Stopped';
 
   void _onPosition(Position position) {
     final speed = position.speed.isFinite ? position.speed : 0.0;
-    _speedMps = speed;
+    _hasPositionFix = true;
     _activityBySpeed = _activityFromSpeed(speed);
     _updateActivity();
   }
 
   String _activityFromSpeed(double speedMps) {
-    if (speedMps < 0.3) return 'Stopped';
-    if (speedMps < 1.5) return 'Walking';
-    if (speedMps < 2.8) return 'Jogging';
+    if (speedMps < 0.45) return 'Stopped';
+    if (speedMps < 1.35) return 'Walking';
+    if (speedMps < 2.75) return 'Jogging';
     return 'Running';
   }
 
@@ -399,9 +402,14 @@ class _StrideHomePageState extends State<StrideHomePage> {
   }
 
   void _updateActivity() {
-    final hasReliableSpeed = _speedMps > 0;
-    final detected = hasReliableSpeed ? _activityBySpeed : _activityByMotion;
-    if (detected != _activity) {
+    final detected = _hasPositionFix ? _activityBySpeed : _activityByMotion;
+    if (detected == _candidateActivity) {
+      _activitySamples++;
+    } else {
+      _candidateActivity = detected;
+      _activitySamples = 1;
+    }
+    if (_activitySamples >= 3 && detected != _activity) {
       setState(() => _activity = detected);
     }
   }

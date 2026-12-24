@@ -62,20 +62,23 @@ class _SocialScreenState extends State<SocialScreen>
 
   Future<void> _sendRequest(String recipientId) async {
     final requestId = '${_user.uid}_$recipientId';
-    await FirebaseFirestore.instance
+    final requestRef = FirebaseFirestore.instance
         .collection('friendRequests')
-        .doc(requestId)
-        .set({
-          'senderId': _user.uid,
-          'senderEmail': _user.email?.toLowerCase(),
-          'senderName':
-              _user.displayName ??
-              _user.email?.split('@').first ??
-              'Stride user',
-          'recipientId': recipientId,
-          'status': 'pending',
-          'createdAt': FieldValue.serverTimestamp(),
-        });
+        .doc(requestId);
+    final existing = await requestRef.get();
+    if (existing.exists) {
+      setState(() => _message = 'Friend request is already pending.');
+      return;
+    }
+    await requestRef.set({
+      'senderId': _user.uid,
+      'senderEmail': _user.email?.toLowerCase(),
+      'senderName':
+          _user.displayName ?? _user.email?.split('@').first ?? 'Stride user',
+      'recipientId': recipientId,
+      'status': 'pending',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
     setState(() => _message = 'Friend request sent.');
   }
 
@@ -102,7 +105,7 @@ class _SocialScreenState extends State<SocialScreen>
       {'addedAt': FieldValue.serverTimestamp()},
       SetOptions(merge: true),
     );
-    batch.update(request.reference, {'status': 'accepted'});
+    batch.delete(request.reference);
     await batch.commit();
   }
 

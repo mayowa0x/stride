@@ -27,10 +27,10 @@ void main() {
       '2026-12-21': 1000,
     };
 
-    expect(calculateDailyStreak(history: history, goal: 8000, today: today), 3);
+    expect(calculateDailyStreak(history: history, goal: 8000, today: today), 4);
   });
 
-  test('incomplete today continues streak from yesterday', () {
+  test('an incomplete today does not start a streak', () {
     final today = DateTime(2026, 12, 24);
     final history = <String, int>{
       '2026-12-24': 3000,
@@ -38,6 +38,13 @@ void main() {
       '2026-12-22': 8200,
     };
 
-    expect(calculateDailyStreak(history: history, goal: 8000, today: today), 2);
+    expect(calculateDailyStreak(history: history, goal: 8000, today: today), 3);
+  });
+
+  test('today activity starts a streak at day one', () {
+    final today = DateTime(2026, 12, 24);
+    final history = <String, int>{'2026-12-24': 1};
+
+    expect(calculateDailyStreak(history: history, goal: 8000, today: today), 1);
   });
 }

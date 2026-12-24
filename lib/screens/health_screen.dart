@@ -43,12 +43,30 @@ class _HealthScreenState extends State<HealthScreen> {
     });
     try {
       await _health.configure();
+      if (Platform.isAndroid) {
+        final status = await _health.getHealthConnectSdkStatus();
+        if (status ==
+                HealthConnectSdkStatus.sdkUnavailableProviderUpdateRequired ||
+            status == HealthConnectSdkStatus.sdkUnavailable) {
+          await _health.installHealthConnect();
+          setState(() {
+            _enabled = false;
+            _message = 'Install or enable Health Connect, then try again';
+          });
+          return;
+        }
+      }
       const types = [HealthDataType.STEPS];
       const permissions = [HealthDataAccess.READ_WRITE];
-      final granted = await _health.requestAuthorization(
+      var granted = await _health.requestAuthorization(
         types,
         permissions: permissions,
       );
+      if (Platform.isAndroid && granted) {
+        granted =
+            await _health.hasPermissions(types, permissions: permissions) ??
+            false;
+      }
 
       if (!granted) {
         setState(() {

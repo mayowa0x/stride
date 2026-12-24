@@ -4,8 +4,10 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class RoutesScreen extends StatefulWidget {
@@ -193,6 +195,53 @@ class _RoutesScreenState extends State<RoutesScreen> {
     }
   }
 
+  void _showRouteDetails(Map<String, dynamic> route) {
+    final points = ((route['points'] as List<dynamic>? ?? [])).map((point) {
+      final map = point as Map<String, dynamic>;
+      return LatLng(
+        (map['latitude'] as num).toDouble(),
+        (map['longitude'] as num).toDouble(),
+      );
+    }).toList();
+    if (points.isEmpty) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF151B2E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) => SafeArea(
+        child: SizedBox(
+          height: 470,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: _RouteMap(points: points),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _locationSubscription?.cancel();
@@ -284,6 +333,24 @@ class _RoutesScreenState extends State<RoutesScreen> {
                   ],
                 ),
                 const SizedBox(height: 18),
+                if (_currentRoute.isNotEmpty) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: SizedBox(
+                      height: 180,
+                      child: _RouteMap(
+                        points: _currentRoute
+                            .map(
+                              (position) =>
+                                  LatLng(position.latitude, position.longitude),
+                            )
+                            .toList(),
+                        recording: _recording,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                ],
                 SizedBox(
                   width: double.infinity,
                   height: 52,
@@ -332,7 +399,11 @@ class _RoutesScreenState extends State<RoutesScreen> {
             )
           else
             for (final route in _savedRoutes)
-              _RouteCard(route: route, onDelete: () => _deleteRoute(route)),
+              _RouteCard(
+                route: route,
+                onDelete: () => _deleteRoute(route),
+                onOpen: () => _showRouteDetails(route),
+              ),
         ],
       ),
     );
@@ -363,58 +434,110 @@ class _RouteMetric extends StatelessWidget {
 }
 
 class _RouteCard extends StatelessWidget {
-  const _RouteCard({required this.route, required this.onDelete});
+  const _RouteCard({
+    required this.route,
+    required this.onDelete,
+    required this.onOpen,
+  });
 
   final Map<String, dynamic> route;
   final VoidCallback onDelete;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     final startedAt = DateTime.parse(route['startedAt'] as String).toLocal();
     final distance = (route['distanceMeters'] as num).toDouble();
     final points = (route['points'] as List<dynamic>? ?? []);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFF151B2E),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white10),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: const BoxDecoration(
-              color: Color(0xFF1B2A42),
-              shape: BoxShape.circle,
+    return InkWell(
+      onTap: onOpen,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFF151B2E),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.white10),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: const BoxDecoration(
+                color: Color(0xFF1B2A42),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.route_rounded, color: Color(0xFF8EA7FF)),
             ),
-            child: const Icon(Icons.route_rounded, color: Color(0xFF8EA7FF)),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  DateFormat('EEE, MMM d · HH:mm').format(startedAt),
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-                Text(
-                  '${(distance / 1000).toStringAsFixed(2)} km · ${points.length} points',
-                  style: const TextStyle(color: Colors.white54, fontSize: 12),
-                ),
-              ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    DateFormat('EEE, MMM d · HH:mm').format(startedAt),
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  Text(
+                    '${(distance / 1000).toStringAsFixed(2)} km · ${points.length} points',
+                    style: const TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
+                ],
+              ),
             ),
-          ),
-          IconButton(
-            tooltip: 'Delete route',
-            onPressed: onDelete,
-            icon: const Icon(Icons.delete_outline_rounded),
-          ),
-        ],
+            IconButton(
+              tooltip: 'Delete route',
+              onPressed: onDelete,
+              icon: const Icon(Icons.delete_outline_rounded),
+            ),
+          ],
+        ),
       ),
+    );
+  }
+}
+
+class _RouteMap extends StatelessWidget {
+  const _RouteMap({required this.points, this.recording = false});
+
+  final List<LatLng> points;
+  final bool recording;
+
+  LatLng get _center {
+    if (points.isEmpty) return const LatLng(9.0820, 8.6753);
+    var lat = 0.0;
+    var lng = 0.0;
+    for (final point in points) {
+      lat += point.latitude;
+      lng += point.longitude;
+    }
+    return LatLng(lat / points.length, lng / points.length);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FlutterMap(
+      options: MapOptions(initialCenter: _center, initialZoom: 15),
+      children: [
+        TileLayer(
+          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          userAgentPackageName: 'com.mayowa0x.stride',
+        ),
+        if (points.length > 1)
+          PolylineLayer(
+            polylines: [
+              Polyline(
+                points: points,
+                strokeWidth: recording ? 6 : 5,
+                color: recording
+                    ? const Color(0xFF6EE7A8)
+                    : const Color(0xFF8EA7FF),
+              ),
+            ],
+          ),
+      ],
     );
   }
 }
