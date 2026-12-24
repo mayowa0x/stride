@@ -5,7 +5,15 @@ class StrideThemeController extends ChangeNotifier {
   StrideThemeController();
 
   static const preferenceKey = 'stride.theme';
-  static const labels = <String>['Stride dark', 'Midnight', 'System'];
+  static const labels = <String>[
+    'Stride dark',
+    'Midnight',
+    'Light',
+    'Ocean',
+    'Forest',
+    'Sunset',
+    'System',
+  ];
 
   String _label = 'Stride dark';
   ThemeMode _mode = ThemeMode.dark;
@@ -28,7 +36,11 @@ class StrideThemeController extends ChangeNotifier {
   void applyLabel(String label, {bool notify = false}) {
     final normalized = labels.contains(label) ? label : 'Stride dark';
     _label = normalized;
-    _mode = normalized == 'System' ? ThemeMode.system : ThemeMode.dark;
+    _mode = normalized == 'System'
+        ? ThemeMode.system
+        : normalized == 'Light'
+        ? ThemeMode.light
+        : ThemeMode.dark;
     if (notify) {
       notifyListeners();
     }

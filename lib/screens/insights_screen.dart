@@ -12,6 +12,10 @@ int calculateDailyStreak({
   required DateTime today,
 }) {
   var day = DateTime(today.year, today.month, today.day);
+  final todayKey = DateFormat('yyyy-MM-dd').format(day);
+  if ((history[todayKey] ?? 0) <= 0) {
+    day = day.subtract(const Duration(days: 1));
+  }
   var streak = 0;
   for (var index = 0; index < 365; index++) {
     final key = DateFormat('yyyy-MM-dd').format(day);

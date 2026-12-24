@@ -47,4 +47,15 @@ void main() {
 
     expect(calculateDailyStreak(history: history, goal: 8000, today: today), 1);
   });
+
+  test('no activity today keeps yesterday streak', () {
+    final today = DateTime(2026, 12, 24);
+    final history = <String, int>{
+      '2026-12-23': 9000,
+      '2026-12-22': 8200,
+      '2026-12-21': 8000,
+    };
+
+    expect(calculateDailyStreak(history: history, goal: 8000, today: today), 3);
+  });
 }

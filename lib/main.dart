@@ -49,17 +49,16 @@ class StrideApp extends StatelessWidget {
       animation: strideThemeController,
       builder: (context, _) {
         final midnight = strideThemeController.label == 'Midnight';
-        final darkScheme = midnight
-            ? const ColorScheme.dark(
-                primary: Color(0xFF6EE7A8),
-                secondary: Color(0xFF8EA7FF),
-                surface: Color(0xFF10131F),
-              )
-            : const ColorScheme.dark(
-                primary: Color(0xFF6EE7A8),
-                secondary: Color(0xFF8EA7FF),
-                surface: Color(0xFF151B2E),
-              );
+        final ocean = strideThemeController.label == 'Ocean';
+        final forest = strideThemeController.label == 'Forest';
+        final sunset = strideThemeController.label == 'Sunset';
+        final seed = ocean
+            ? const Color(0xFF60A5FA)
+            : forest
+            ? const Color(0xFF86EFAC)
+            : sunset
+            ? const Color(0xFFFDBA74)
+            : const Color(0xFF6EE7A8);
         return MaterialApp(
           title: 'Stride',
           debugShowCheckedModeBanner: false,
@@ -68,7 +67,7 @@ class StrideApp extends StatelessWidget {
             useMaterial3: true,
             brightness: Brightness.light,
             colorScheme: ColorScheme.fromSeed(
-              seedColor: const Color(0xFF6EE7A8),
+              seedColor: seed,
               brightness: Brightness.light,
             ),
           ),
@@ -78,7 +77,24 @@ class StrideApp extends StatelessWidget {
             scaffoldBackgroundColor: midnight
                 ? const Color(0xFF080A12)
                 : const Color(0xFF0B1020),
-            colorScheme: darkScheme,
+            colorScheme:
+                ColorScheme.fromSeed(
+                  seedColor: seed,
+                  brightness: Brightness.dark,
+                  surface: midnight
+                      ? const Color(0xFF080A12)
+                      : const Color(0xFF0B1020),
+                ).copyWith(
+                  primary: midnight
+                      ? const Color(0xFF6EE7A8)
+                      : ocean
+                      ? const Color(0xFF60A5FA)
+                      : forest
+                      ? const Color(0xFF86EFAC)
+                      : sunset
+                      ? const Color(0xFFFDBA74)
+                      : const Color(0xFF6EE7A8),
+                ),
             inputDecorationTheme: InputDecorationTheme(
               filled: true,
               fillColor: const Color(0xFF151B2E),
@@ -239,12 +255,32 @@ class _StrideHomePageState extends State<StrideHomePage> {
 
     final today = _dayKey(DateTime.now());
     final history = await profileRef.collection('history').get();
+    final cloudHistory = <String, int>{};
     for (final document in history.docs) {
       final cloudSteps = (document.data()['steps'] as num?)?.toInt() ?? 0;
-      final localSteps = _prefs.getInt('$_historyPrefix${document.id}') ?? 0;
-      final steps = max(localSteps, cloudSteps);
-      _history[document.id] = steps;
-      await _prefs.setInt('$_historyPrefix${document.id}', steps);
+      cloudHistory[document.id] = cloudSteps;
+    }
+    for (final key in _prefs.getKeys()) {
+      if (!key.startsWith(_historyPrefix)) continue;
+      final day = key.substring(_historyPrefix.length);
+      final localSteps = _prefs.getInt(key) ?? 0;
+      final steps = max(localSteps, cloudHistory[day] ?? 0);
+      _history[day] = steps;
+      await _prefs.setInt(key, steps);
+      await profileRef.collection('history').doc(day).set({
+        'steps': steps,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    }
+    for (final entry in cloudHistory.entries) {
+      final localSteps = _prefs.getInt('$_historyPrefix${entry.key}') ?? 0;
+      final steps = max(localSteps, entry.value);
+      _history[entry.key] = steps;
+      await _prefs.setInt('$_historyPrefix${entry.key}', steps);
+      await profileRef.collection('history').doc(entry.key).set({
+        'steps': steps,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
     }
     _steps = max(_steps, _history[today] ?? 0);
     setState(() {});
@@ -360,11 +396,16 @@ class _StrideHomePageState extends State<StrideHomePage> {
   int _activitySamples = 0;
   String _activityByMotion = 'Stopped';
   String _activityBySpeed = 'Stopped';
+  final List<DateTime> _stepTimes = [];
 
   void _onPosition(Position position) {
-    final speed = position.speed.isFinite ? position.speed : 0.0;
+    final reliable =
+        position.accuracy.isFinite &&
+        position.accuracy <= 12 &&
+        position.speed.isFinite;
+    final speed = reliable ? position.speed.toDouble() : -1.0;
     _hasPositionFix = true;
-    _activityBySpeed = _activityFromSpeed(speed);
+    _activityBySpeed = speed < 0 ? 'Stopped' : _activityFromSpeed(speed);
     _updateActivity();
   }
 
@@ -402,14 +443,34 @@ class _StrideHomePageState extends State<StrideHomePage> {
   }
 
   void _updateActivity() {
-    final detected = _hasPositionFix ? _activityBySpeed : _activityByMotion;
+    String detected;
+    if (_hasPositionFix && _activityBySpeed != 'Stopped') {
+      detected = _activityBySpeed;
+    } else if (_stepTimes.length >= 3) {
+      final now = DateTime.now();
+      _stepTimes.removeWhere((time) => now.difference(time).inSeconds > 12);
+      final elapsed = _stepTimes.length < 2
+          ? 12.0
+          : now.difference(_stepTimes.first).inSeconds.clamp(1, 12).toDouble();
+      final stepsPerMinute = _stepTimes.length * 60 / elapsed;
+      detected = stepsPerMinute < 45
+          ? 'Stopped'
+          : stepsPerMinute < 100
+          ? 'Walking'
+          : stepsPerMinute < 150
+          ? 'Jogging'
+          : 'Running';
+    } else {
+      detected = _activityByMotion;
+    }
     if (detected == _candidateActivity) {
       _activitySamples++;
     } else {
       _candidateActivity = detected;
       _activitySamples = 1;
     }
-    if (_activitySamples >= 3 && detected != _activity) {
+    final required = detected == 'Stopped' ? 8 : 5;
+    if (_activitySamples >= required && detected != _activity) {
       setState(() => _activity = detected);
     }
   }
@@ -425,6 +486,8 @@ class _StrideHomePageState extends State<StrideHomePage> {
     final nextSteps = event.steps >= _baseline
         ? event.steps - _baseline
         : event.steps;
+    _stepTimes.add(DateTime.now());
+    if (_stepTimes.length > 30) _stepTimes.removeAt(0);
     setState(() {
       _steps = nextSteps;
       _history[today] = nextSteps;

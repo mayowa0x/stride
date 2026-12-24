@@ -229,9 +229,57 @@ class _RoutesScreenState extends State<RoutesScreen> {
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(20),
-                    child: _RouteMap(points: points),
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(20),
+                          child: _RouteMap(points: points),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Builder(
+                        builder: (_) {
+                          final distance =
+                              (route['distanceMeters'] as num?)?.toDouble() ??
+                              0.0;
+                          final start = DateTime.parse(
+                            route['startedAt'] as String,
+                          );
+                          final end = DateTime.parse(
+                            route['endedAt'] as String,
+                          );
+                          final elapsed = end.difference(start);
+                          final pace = distance > 0
+                              ? elapsed.inSeconds / 60 / (distance / 1000)
+                              : 0.0;
+                          return Row(
+                            children: [
+                              Expanded(
+                                child: _RouteMetric(
+                                  label: 'Distance',
+                                  value:
+                                      '${(distance / 1000).toStringAsFixed(2)} km',
+                                ),
+                              ),
+                              Expanded(
+                                child: _RouteMetric(
+                                  label: 'Duration',
+                                  value:
+                                      '${elapsed.inMinutes}:${(elapsed.inSeconds % 60).toString().padLeft(2, '0')}',
+                                ),
+                              ),
+                              Expanded(
+                                child: _RouteMetric(
+                                  label: 'Avg pace',
+                                  value: '${pace.toStringAsFixed(1)} min/km',
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -525,6 +573,31 @@ class _RouteMap extends StatelessWidget {
           urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
           userAgentPackageName: 'com.mayowa0x.stride',
         ),
+        if (points.isNotEmpty)
+          MarkerLayer(
+            markers: [
+              Marker(
+                point: points.first,
+                width: 36,
+                height: 36,
+                child: const Icon(
+                  Icons.trip_origin_rounded,
+                  color: Color(0xFF6EE7A8),
+                  size: 28,
+                ),
+              ),
+              Marker(
+                point: points.last,
+                width: 36,
+                height: 36,
+                child: const Icon(
+                  Icons.location_on_rounded,
+                  color: Color(0xFFFF7A90),
+                  size: 30,
+                ),
+              ),
+            ],
+          ),
         if (points.length > 1)
           PolylineLayer(
             polylines: [

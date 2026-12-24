@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -116,27 +115,105 @@ class _SettingsScreenState extends State<SettingsScreen> {
             prefs.getInt(key) ?? 0;
       }
     }
-    final export = jsonEncode({
-      'exportedAt': DateTime.now().toIso8601String(),
-      'profile': {
-        'uid': _user.uid,
-        'email': _user.email,
-        'displayName': _name.text.trim(),
-      },
-      'history': history,
-    });
+    final export = StringBuffer()
+      ..writeln('Stride data export')
+      ..writeln('Exported: ${DateTime.now().toIso8601String()}')
+      ..writeln('Profile: ${_name.text.trim()}')
+      ..writeln()
+      ..writeln('Date,Steps');
+    for (final entry
+        in history.entries.toList()..sort((a, b) => b.key.compareTo(a.key))) {
+      export.writeln('${entry.key},${entry.value}');
+    }
     final directory = await getTemporaryDirectory();
     final file = File(
-      '${directory.path}/stride-export-${DateTime.now().millisecondsSinceEpoch}.json',
+      '${directory.path}/stride-history-${DateTime.now().millisecondsSinceEpoch}.csv',
     );
-    await file.writeAsString(export);
+    await file.writeAsString(export.toString());
     if (!mounted) return;
     await SharePlus.instance.share(
       ShareParams(
-        text: 'My Stride local data export',
+        text: export.toString(),
         subject: 'Stride data export',
         files: [XFile(file.path)],
       ),
+    );
+  }
+
+  Future<void> _showHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final history = <String, int>{};
+    for (final key in prefs.getKeys()) {
+      if (key.startsWith('stride.history.')) {
+        final day = key.substring('stride.history.'.length);
+        history[day] = prefs.getInt(key) ?? 0;
+      }
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF151B2E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) {
+        final entries = history.entries.toList()
+          ..sort((a, b) => b.key.compareTo(a.key));
+        return SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * 0.72,
+            child: Column(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 18, 20, 8),
+                  child: Row(
+                    children: [
+                      Icon(Icons.history_rounded),
+                      SizedBox(width: 10),
+                      Text(
+                        'Step history',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: entries.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'No local history yet',
+                            style: TextStyle(color: Colors.white54),
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                          itemCount: entries.length,
+                          separatorBuilder: (_, _) =>
+                              const Divider(color: Colors.white10),
+                          itemBuilder: (_, index) {
+                            final entry = entries[index];
+                            return ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(entry.key),
+                              trailing: Text(
+                                '${entry.value} steps',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -399,6 +476,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     for (final label in const [
                       'Stride dark',
                       'Midnight',
+                      'Light',
+                      'Ocean',
+                      'Forest',
+                      'Sunset',
                       'System',
                     ])
                       RadioListTile<String>(
@@ -431,6 +512,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const _SectionTitle(title: 'Data & account'),
           _SettingsCard(
             children: [
+              ListTile(
+                leading: const Icon(Icons.history_rounded),
+                title: const Text('View step history'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: _showHistory,
+              ),
               ListTile(
                 leading: const Icon(Icons.download_outlined),
                 title: const Text('Export local data'),

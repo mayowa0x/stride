@@ -85,7 +85,9 @@ class _SocialScreenState extends State<SocialScreen>
   Future<void> _acceptRequest(
     QueryDocumentSnapshot<Map<String, dynamic>> request,
   ) async {
-    final senderId = request.data()['senderId'] as String;
+    final data = request.data();
+    final senderId = data['senderId'] as String;
+    final senderName = data['senderName'] as String? ?? 'Stride friend';
     final batch = FirebaseFirestore.instance.batch();
     batch.set(
       FirebaseFirestore.instance
@@ -93,7 +95,7 @@ class _SocialScreenState extends State<SocialScreen>
           .doc(_user.uid)
           .collection('friends')
           .doc(senderId),
-      {'addedAt': FieldValue.serverTimestamp()},
+      {'addedAt': FieldValue.serverTimestamp(), 'displayName': senderName},
       SetOptions(merge: true),
     );
     batch.set(
@@ -102,7 +104,13 @@ class _SocialScreenState extends State<SocialScreen>
           .doc(senderId)
           .collection('friends')
           .doc(_user.uid),
-      {'addedAt': FieldValue.serverTimestamp()},
+      {
+        'addedAt': FieldValue.serverTimestamp(),
+        'displayName':
+            _user.displayName ??
+            _user.email?.split('@').first ??
+            'Stride friend',
+      },
       SetOptions(merge: true),
     );
     batch.delete(request.reference);
