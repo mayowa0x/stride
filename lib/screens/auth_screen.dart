@@ -182,7 +182,9 @@ class _AuthScreenState extends State<AuthScreen> {
                     shape: BoxShape.circle,
                     color: const Color(0xFF6EE7A8).withValues(alpha: 0.14),
                   ),
-                  child: ClipOval(child: Image.asset('assets/stride_icon.png')),
+                  child: ClipOval(
+                    child: Image.asset('assets/stride_app_icon.jpg'),
+                  ),
                 ),
               ),
               const SizedBox(height: 28),

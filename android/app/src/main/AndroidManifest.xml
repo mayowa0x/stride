@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.health.WRITE_STEPS"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
-        android:label="stride"
+        android:label="Stride"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
